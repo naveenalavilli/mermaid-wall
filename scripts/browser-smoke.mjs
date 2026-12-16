@@ -30,6 +30,7 @@ try {
     '/examples/microservices-architecture',
     '/examples/color-coding',
   ])
+  assert.equal(await page.$eval('#footer .footer-meta span:first-child', (element) => element.textContent?.trim()), 'Built by Naveen Alavilli · @naveenalavilli on GitHub')
 
   const lastGood = await page.$eval('#diagram-output', (element) => element.innerHTML)
   await page.$eval('#editor', (editor) => {
@@ -98,7 +99,7 @@ try {
   assert.ok((await missingPage.$eval('h1', (element) => element.textContent)).includes('not here'))
 
   await page.screenshot({ path: join(downloads, 'mermaid-wall.png'), fullPage: true })
-  console.log(JSON.stringify({ tests: 18, downloaded: readdirSync(downloads).filter((name) => !name.endsWith('.png')), screenshot: join(downloads, 'mermaid-wall.png') }))
+  console.log(JSON.stringify({ tests: 19, downloaded: readdirSync(downloads).filter((name) => !name.endsWith('.png')), screenshot: join(downloads, 'mermaid-wall.png') }))
 } finally {
   await browser.close()
   if (process.env.KEEP_SMOKE_OUTPUT !== 'true') rmSync(downloads, { recursive: true, force: true })
