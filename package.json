@@ -22,7 +22,6 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "canvg": "^4.0.3",
     "firebase": "^13.5.1",
     "mermaid": "^12.4.1"
   }

@@ -74,8 +74,8 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, [tabindex]:focus-
   border-radius: 8px;
   color: #fff;
   background: linear-gradient(145deg, #0072b2, #009e73);
-  font-weight: 800;
 }
+.brand-mark svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .toolbar-actions { display: flex; align-items: center; gap: 3px; }
 .toolbar-divider { width: 1px; height: 22px; margin: 0 5px; background: var(--line); }
 .icon-btn {

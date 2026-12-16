@@ -1,22 +1,37 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import puppeteer from 'puppeteer'
 
 const chromePath = process.env.PUPPETEER_EXECUTABLE_PATH || '/snap/bin/chromium'
 const baseUrl = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:4173'
-const downloads = mkdtempSync(join(tmpdir(), 'mermaid-wall-smoke-'))
+const downloadRoot = chromePath.startsWith('/snap/') ? join(homedir(), 'Downloads') : tmpdir()
+mkdirSync(downloadRoot, { recursive: true })
+const downloads = mkdtempSync(join(downloadRoot, 'mermaid-wall-smoke-'))
 const browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] })
+
+async function waitForDownload(filename) {
+  const path = join(downloads, filename)
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (existsSync(path) && statSync(path).size > 0) return path
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error(`Download did not finish: ${filename}`)
+}
 
 try {
   const page = await browser.newPage()
+  const cdp = await page.createCDPSession()
+  await cdp.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads })
   await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 })
   const requests = []
   page.on('request', (request) => requests.push({ url: request.url(), body: request.postData() || '' }))
   await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#diagram-output svg')
   assert.equal(await page.title(), 'Mermaid Wall — Free Live Mermaid Editor')
+  assert.ok(await page.$('.brand-mark svg'))
   assert.equal(await page.$eval('#render-status', (element) => element.textContent), 'Rendered')
   assert.ok((await page.$$('#colors-popover .color-row')).length === 9)
   const exampleLinks = await page.$$eval('#footer .footer-examples a', (links) => links.map((link) => new URL(link.href).pathname.replace(/\/$/, '')))
@@ -64,26 +79,46 @@ try {
   await page.keyboard.press('Escape')
   assert.ok(await page.$eval('body', (element) => !element.classList.contains('presenter-mode')))
 
+  await page.click('#export-btn')
+  await page.click('[data-export="svg"]')
+  await page.waitForFunction(() => document.querySelector('#render-status')?.textContent === 'SVG downloaded')
+  const svgPath = await waitForDownload('mermaid-wall-diagram.svg')
+  assert.ok(readFileSync(svgPath, 'utf8').startsWith('<svg'))
   await page.evaluate(() => {
-    window.__mermaidWallDownloads = []
-    HTMLAnchorElement.prototype.click = function () {
-      if (this.download) window.__mermaidWallDownloads.push(this.download)
+    const createObjectUrl = URL.createObjectURL.bind(URL)
+    URL.createObjectURL = (blob) => {
+      if (blob.type === 'image/png') window.__mermaidWallPngBlob = blob
+      return createObjectUrl(blob)
     }
   })
   await page.click('#export-btn')
-  await page.click('[data-export="svg"]')
-  await page.waitForFunction(() => window.__mermaidWallDownloads?.includes('mermaid-wall-diagram.svg'))
-  await page.click('#export-btn')
   await page.click('[data-export="png"]')
-  await new Promise((resolve) => setTimeout(resolve, 1_500))
-  const pngState = await page.evaluate(() => ({ downloads: window.__mermaidWallDownloads, status: document.querySelector('#render-status')?.textContent }))
-  assert.ok(pngState.downloads.includes('mermaid-wall-diagram.png'), `PNG export failed: ${pngState.status}`)
+  await page.waitForFunction(() => document.querySelector('#render-status')?.textContent === 'PNG downloaded' || document.querySelector('#render-status')?.classList.contains('error'))
+  assert.equal(await page.$eval('#render-status', (element) => element.textContent), 'PNG downloaded')
+  const pngPath = await waitForDownload('mermaid-wall-diagram.png')
+  const pngBytes = readFileSync(pngPath)
+  assert.deepEqual([...pngBytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10])
+  const visiblePixelRatio = await page.evaluate(async () => {
+    const bitmap = await createImageBitmap(window.__mermaidWallPngBlob)
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width; canvas.height = bitmap.height
+    const context = canvas.getContext('2d')
+    context.drawImage(bitmap, 0, 0)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+    const background = pixels.slice(0, 3)
+    let visible = 0
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (Math.abs(pixels[index] - background[0]) + Math.abs(pixels[index + 1] - background[1]) + Math.abs(pixels[index + 2] - background[2]) > 30) visible += 1
+    }
+    return visible / (pixels.length / 4)
+  })
+  assert.ok(visiblePixelRatio > 0.1, `PNG content is unexpectedly blank (${visiblePixelRatio})`)
 
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#diagram-output svg')
   assert.equal(await page.$eval('#editor', (editor) => editor.value), savedCode)
 
-  const forbidden = requests.filter(({ url }) => !url.startsWith(baseUrl) && !/^https:\/\/(www\.googletagmanager\.com|www\.google-analytics\.com|region1\.google-analytics\.com|analytics\.google\.com|firebase\.googleapis\.com|firebaseinstallations\.googleapis\.com)/.test(url))
+  const forbidden = requests.filter(({ url }) => !url.startsWith(baseUrl) && !url.startsWith('blob:') && !/^https:\/\/(www\.googletagmanager\.com|www\.google-analytics\.com|region1\.google-analytics\.com|analytics\.google\.com|firebase\.googleapis\.com|firebaseinstallations\.googleapis\.com)/.test(url))
   assert.deepEqual(forbidden, [])
   assert.ok(requests.every(({ body }) => !body.includes('TestMarker') && !body.includes('Browser test')))
 
@@ -99,7 +134,7 @@ try {
   assert.ok((await missingPage.$eval('h1', (element) => element.textContent)).includes('not here'))
 
   await page.screenshot({ path: join(downloads, 'mermaid-wall.png'), fullPage: true })
-  console.log(JSON.stringify({ tests: 19, downloaded: readdirSync(downloads).filter((name) => !name.endsWith('.png')), screenshot: join(downloads, 'mermaid-wall.png') }))
+  console.log(JSON.stringify({ tests: 22, downloaded: readdirSync(downloads).filter((name) => !name.startsWith('.')), screenshot: join(downloads, 'mermaid-wall.png') }))
 } finally {
   await browser.close()
   if (process.env.KEEP_SMOKE_OUTPUT !== 'true') rmSync(downloads, { recursive: true, force: true })

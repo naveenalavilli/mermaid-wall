@@ -12,8 +12,9 @@ const storage = {
 }
 
 const path = window.location.pathname
+const brandIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="4" width="10" height="5" rx="1.5"/><path d="M12 9v3M6.5 12h11M6.5 12v3M17.5 12v3"/><rect x="3" y="15" width="7" height="5" rx="1.5"/><rect x="14" y="15" width="7" height="5" rx="1.5"/></svg>`
 if (path !== '/' && path !== '/index.html') {
-  document.querySelector<HTMLDivElement>('#app')!.innerHTML = `<main class="not-found"><div class="brand-mark" aria-hidden="true">M</div><h1>That diagram is not here.</h1><p>The link may be old or mistyped.</p><a href="/">Open Mermaid Wall</a></main>`
+  document.querySelector<HTMLDivElement>('#app')!.innerHTML = `<main class="not-found"><div class="brand-mark">${brandIcon}</div><h1>That diagram is not here.</h1><p>The link may be old or mistyped.</p><a href="/">Open Mermaid Wall</a></main>`
 } else {
 
 const icon = (paths: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`
@@ -32,7 +33,7 @@ const icons = {
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   <div class="wall-shell">
     <header id="toolbar" class="toolbar">
-      <a class="brand" href="/" aria-label="Mermaid Wall home"><span class="brand-mark">M</span><strong>Mermaid Wall</strong></a>
+      <a class="brand" href="/" aria-label="Mermaid Wall home"><span class="brand-mark">${brandIcon}</span><strong>Mermaid Wall</strong></a>
       <div class="toolbar-actions" role="toolbar" aria-label="Diagram controls">
         <button id="fit-btn" class="icon-btn" aria-label="Fit diagram to screen" title="Fit to screen (0)">${icons.fit}</button>
         <button id="zoom-out-btn" class="icon-btn" aria-label="Zoom out" title="Zoom out (-)">${icons.minus}</button>
@@ -235,23 +236,56 @@ colorsPopover.addEventListener('click', async (event) => {
   colorsPopover.hidden = true
 })
 
-function currentSvgMarkup(): string {
+function currentSvgMarkup(rasterSafe = false): string {
   const svg = output.querySelector<SVGSVGElement>('svg')
   if (!svg) throw new Error('Render a diagram before exporting.')
   const clone = svg.cloneNode(true) as SVGSVGElement
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+  if (rasterSafe) {
+    const sourceLabels = [...svg.querySelectorAll<SVGForeignObjectElement>('foreignObject')]
+    const clonedLabels = [...clone.querySelectorAll<SVGForeignObjectElement>('foreignObject')]
+    clonedLabels.forEach((foreignObject, index) => {
+      const sourceContent = sourceLabels[index]?.querySelector<HTMLElement>('*')
+      const style = sourceContent ? getComputedStyle(sourceContent) : null
+      const lines = ((sourceContent?.innerText || sourceContent?.textContent || foreignObject.textContent || '').trim().split(/\n+/).map((line) => line.trim()).filter(Boolean))
+      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+      const centerX = foreignObject.x.baseVal.value + foreignObject.width.baseVal.value / 2
+      const centerY = foreignObject.y.baseVal.value + foreignObject.height.baseVal.value / 2
+      text.setAttribute('x', String(centerX))
+      text.setAttribute('y', String(centerY))
+      text.setAttribute('text-anchor', 'middle')
+      text.setAttribute('dominant-baseline', 'middle')
+      text.setAttribute('fill', style?.color || (theme === 'dark' ? '#eef3f8' : '#172033'))
+      text.setAttribute('font-family', style?.fontFamily || 'Arial, sans-serif')
+      text.setAttribute('font-size', style?.fontSize || '14px')
+      text.setAttribute('font-weight', style?.fontWeight || '400')
+      lines.forEach((line, lineIndex) => {
+        const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan')
+        tspan.setAttribute('x', String(centerX))
+        tspan.setAttribute('dy', lineIndex === 0 ? `${-(lines.length - 1) * 0.6}em` : '1.2em')
+        tspan.textContent = line
+        text.append(tspan)
+      })
+      foreignObject.replaceWith(text)
+    })
+  }
   return new XMLSerializer().serializeToString(clone)
 }
 
-function currentSvgBlob(): Blob {
-  return new Blob([currentSvgMarkup()], { type: 'image/svg+xml;charset=utf-8' })
+function currentSvgBlob(rasterSafe = false): Blob {
+  return new Blob([currentSvgMarkup(rasterSafe)], { type: 'image/svg+xml;charset=utf-8' })
 }
 
 function download(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
-  link.href = url; link.download = filename; link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
+  link.href = url
+  link.download = filename
+  link.hidden = true
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 async function pngBlob(): Promise<Blob> {
@@ -265,9 +299,18 @@ async function pngBlob(): Promise<Blob> {
   const context = target.getContext('2d')!
   context.fillStyle = theme === 'dark' ? '#111827' : '#ffffff'
   context.fillRect(0, 0, target.width, target.height)
-  const { Canvg } = await import('canvg')
-  const renderer = Canvg.fromString(context, currentSvgMarkup())
-  await renderer.render({ ignoreAnimation: true, ignoreMouse: true, ignoreClear: true, scaleWidth: target.width, scaleHeight: target.height })
+  const svgUrl = URL.createObjectURL(currentSvgBlob(true))
+  const image = new Image()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('Could not prepare the diagram for PNG export.'))
+      image.src = svgUrl
+    })
+    context.drawImage(image, 0, 0, target.width, target.height)
+  } finally {
+    URL.revokeObjectURL(svgUrl)
+  }
   return await new Promise<Blob>((resolve, reject) => target.toBlob((blob) => blob ? resolve(blob) : reject(new Error('PNG export failed.')), 'image/png'))
 }
 
@@ -276,8 +319,8 @@ exportPopover.addEventListener('click', async (event) => {
   if (!button) return
   const format = button.dataset.export!; exportPopover.hidden = true
   try {
-    if (format === 'svg') download(currentSvgBlob(), 'mermaid-wall-diagram.svg')
-    if (format === 'png') download(await pngBlob(), 'mermaid-wall-diagram.png')
+    if (format === 'svg') { download(currentSvgBlob(), 'mermaid-wall-diagram.svg'); setStatus('SVG downloaded') }
+    if (format === 'png') { download(await pngBlob(), 'mermaid-wall-diagram.png'); setStatus('PNG downloaded') }
     if (format === 'clipboard') {
       if (!('ClipboardItem' in window)) throw new Error('PNG clipboard is not supported in this browser.')
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': await pngBlob() })]); setStatus('PNG copied to clipboard')
