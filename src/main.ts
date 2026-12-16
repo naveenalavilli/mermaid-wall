@@ -64,7 +64,6 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         <div class="canvas-hint">Drag to pan · Wheel to zoom</div>
       </section>
     </main>
-    <footer id="footer"><span>Built by <a href="https://github.com/naveenalavilli" target="_blank" rel="noopener">Naveen Alavelli · GitHub</a></span><span>Anonymous usage stats only. Your diagrams never leave your browser.</span></footer>
   </div>
   <dialog id="help-dialog" class="modal">
     <div class="modal-head"><div><small>Quick guide</small><h2>Draw, color, present.</h2></div><button class="icon-btn" data-close-dialog aria-label="Close help">×</button></div>
