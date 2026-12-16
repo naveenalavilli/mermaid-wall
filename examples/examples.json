@@ -1,0 +1,58 @@
+[
+  {
+    "slug": "flowchart",
+    "title": "Mermaid Flowchart Example",
+    "description": "A simple Mermaid flowchart showing a review and release process. Copy the code or open it directly in Mermaid Wall to edit it live.",
+    "alt": "Flowchart from idea through review to release",
+    "code": "flowchart LR\n  Idea[Idea]:::ui --> Review[Review]:::api\n  Review --> Ship[Release]:::service"
+  },
+  {
+    "slug": "sequence-diagram",
+    "title": "Mermaid Sequence Diagram Example",
+    "description": "A browser-to-API sequence diagram for documenting request and response flows in a software architecture.",
+    "alt": "Sequence diagram between a user, web application and API",
+    "code": "sequenceDiagram\n  actor User\n  User->>Web: Open dashboard\n  Web->>API: GET /summary\n  API-->>Web: Summary\n  Web-->>User: Render dashboard"
+  },
+  {
+    "slug": "class-diagram",
+    "title": "Mermaid Class Diagram Example",
+    "description": "A compact Mermaid class diagram showing a customer and their orders, including attributes and operations.",
+    "alt": "Class diagram linking Customer and Order classes",
+    "code": "classDiagram\n  class Order {\n    +String id\n    +submit()\n  }\n  Customer \"1\" --> \"many\" Order"
+  },
+  {
+    "slug": "er-diagram",
+    "title": "Mermaid ER Diagram Example",
+    "description": "An entity relationship diagram for customers, orders, line items and products, written in Mermaid syntax.",
+    "alt": "Entity relationship diagram for a simple order database",
+    "code": "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ ORDER_ITEM : contains\n  PRODUCT ||--o{ ORDER_ITEM : appears_in"
+  },
+  {
+    "slug": "state-diagram",
+    "title": "Mermaid State Diagram Example",
+    "description": "A state machine for a document moving from draft to review and approval, with a revision path.",
+    "alt": "State diagram for a draft, review and approval workflow",
+    "code": "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review\n  Review --> Approved\n  Review --> Draft\n  Approved --> [*]"
+  },
+  {
+    "slug": "architecture-diagram",
+    "title": "Mermaid Architecture Diagram Example",
+    "description": "A color-coded system architecture showing a web portal, gateway, services, event bus, database and external partner.",
+    "alt": "Color-coded application architecture with front end, API, services and data store",
+    "code": "flowchart LR\n  User[Customer]:::ui --> Web[Web portal]:::ui\n  Web --> Gateway[API gateway]:::api\n  Gateway --> Identity[Identity]:::security\n  Gateway --> Orders[Order service]:::service\n  Orders --> Events{{Event bus}}:::queue\n  Orders --> Store[(Order database)]:::data\n  Events --> Partner[Shipping partner]:::external"
+  },
+  {
+    "slug": "microservices-architecture",
+    "title": "Mermaid Microservices Architecture Example",
+    "description": "A practical microservices example with an API gateway, independent services, an event bus and isolated data storage.",
+    "alt": "Microservices architecture diagram with Orders and Billing services",
+    "code": "flowchart LR\n  Client[Web app]:::ui --> API[API gateway]:::api\n  API --> Orders[Orders]:::service\n  API --> Billing[Billing]:::service\n  Orders --> Bus{{Event bus}}:::queue\n  Billing --> Bus\n  Orders --> DB[(Orders DB)]:::data\n  Billing --> Pay[Payment provider]:::external"
+  },
+  {
+    "slug": "color-coding",
+    "title": "Color-Coded Mermaid Architecture Diagram",
+    "description": "See every Mermaid Wall architecture class in one diagram: UI, API, service, data, queue, external, security, legacy and proposed systems.",
+    "alt": "Diagram demonstrating the nine built-in architecture color classes",
+    "code": "flowchart LR\n  UI[UI]:::ui --> API[API]:::api --> Service[Service]:::service\n  Service --> Data[(Data)]:::data\n  Service --> Queue{{Queue}}:::queue\n  API --> Auth[Auth]:::security\n  Service --> External[Partner]:::external\n  Legacy[Legacy]:::legacy --> New[New]:::new"
+  }
+]

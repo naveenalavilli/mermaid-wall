@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "a2techify-labs"
+  },
+  "targets": {
+    "a2techify-labs": {
+      "hosting": {
+        "mermaid-wall": [
+          "mermaidwall"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,342 @@
+import './style.css'
+import mermaid from 'mermaid'
+import { initializeAnalytics, track } from './analytics'
+import { DEFAULT_DIAGRAM, EXAMPLE_CODES } from './examples'
+import { ARCHITECTURE_PALETTE, friendlyRenderError, prepareDiagram } from './palette'
+
+type Theme = 'light' | 'dark'
+
+const storage = {
+  get(key: string): string | null { try { return localStorage.getItem(key) } catch { return null } },
+  set(key: string, value: string): void { try { localStorage.setItem(key, value) } catch { /* blocked storage is non-fatal */ } },
+}
+
+const path = window.location.pathname
+if (path !== '/' && path !== '/index.html') {
+  document.querySelector<HTMLDivElement>('#app')!.innerHTML = `<main class="not-found"><div class="brand-mark" aria-hidden="true">M</div><h1>That diagram is not here.</h1><p>The link may be old or mistyped.</p><a href="/">Open Mermaid Wall</a></main>`
+} else {
+
+const icon = (paths: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`
+const icons = {
+  fit: icon('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+  minus: icon('<path d="M5 12h14"/>'),
+  plus: icon('<path d="M12 5v14M5 12h14"/>'),
+  palette: icon('<circle cx="12" cy="12" r="9"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="9" r="1"/><circle cx="8" cy="14" r="1"/><path d="M15 15h.01"/>'),
+  present: icon('<path d="M4 5h16v11H4zM9 20l3-4 3 4"/>'),
+  export: icon('<path d="M12 3v12M7 8l5-5 5 5M5 15v5h14v-5"/>'),
+  theme: icon('<path d="M20 15.5A8 8 0 0 1 8.5 4 8 8 0 1 0 20 15.5z"/>'),
+  help: icon('<circle cx="12" cy="12" r="9"/><path d="M9.7 9a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2.9-1.2 1.9M12 17h.01"/>'),
+  collapse: icon('<path d="M15 5l-7 7 7 7"/>'),
+}
+
+document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
+  <div class="wall-shell">
+    <header id="toolbar" class="toolbar">
+      <a class="brand" href="/" aria-label="Mermaid Wall home"><span class="brand-mark">M</span><strong>Mermaid Wall</strong></a>
+      <div class="toolbar-actions" role="toolbar" aria-label="Diagram controls">
+        <button id="fit-btn" class="icon-btn" aria-label="Fit diagram to screen" title="Fit to screen (0)">${icons.fit}</button>
+        <button id="zoom-out-btn" class="icon-btn" aria-label="Zoom out" title="Zoom out (-)">${icons.minus}</button>
+        <button id="zoom-in-btn" class="icon-btn" aria-label="Zoom in" title="Zoom in (+)">${icons.plus}</button>
+        <span class="toolbar-divider"></span>
+        <button id="colors-btn" class="icon-btn labeled" aria-label="Show architecture colors" title="Architecture colors">${icons.palette}<span>Colors</span></button>
+        <button id="presenter-btn" class="icon-btn labeled" aria-label="Open presenter mode" title="Presenter mode (P)">${icons.present}<span>Present</span></button>
+        <button id="export-btn" class="icon-btn labeled" aria-label="Export diagram" title="Export diagram">${icons.export}<span>Export</span></button>
+        <button id="theme-btn" class="icon-btn" aria-label="Toggle light or dark theme" title="Toggle theme">${icons.theme}</button>
+        <button id="help-btn" class="icon-btn" aria-label="Open help" title="Help (?)">${icons.help}</button>
+      </div>
+      <div id="colors-popover" class="popover colors-popover" hidden></div>
+      <div id="export-popover" class="popover export-popover" hidden>
+        <button data-export="png">Download PNG <small>2×</small></button>
+        <button data-export="svg">Download SVG</button>
+        <button data-export="clipboard">Copy PNG</button>
+      </div>
+    </header>
+    <main class="workspace">
+      <aside id="editor-panel" class="editor-panel" aria-label="Mermaid code panel">
+        <div class="editor-head"><span>Mermaid code</span><button id="collapse-editor-btn" class="icon-btn small" aria-label="Collapse editor" title="Collapse editor (Ctrl+B)">${icons.collapse}</button></div>
+        <textarea id="editor" aria-label="Mermaid code editor" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+        <div id="render-status" class="status" role="status" aria-live="polite">Rendered</div>
+      </aside>
+      <button id="reopen-editor-btn" aria-label="Reopen editor" title="Open editor (Ctrl+B)" hidden>Code</button>
+      <div id="editor-resizer" role="separator" aria-label="Resize editor" aria-orientation="vertical" tabindex="0"></div>
+      <section id="diagram-canvas" class="diagram-canvas" aria-label="Rendered Mermaid diagram">
+        <div id="diagram-transform" class="diagram-transform"><div id="diagram-output"></div></div>
+        <div class="canvas-hint">Drag to pan · Wheel to zoom</div>
+      </section>
+    </main>
+    <footer id="footer"><span>Built by <a href="https://github.com/naveenalavilli" target="_blank" rel="noopener">Naveen Alavelli · GitHub</a></span><span>Anonymous usage stats only. Your diagrams never leave your browser.</span></footer>
+  </div>
+  <dialog id="help-dialog" class="modal">
+    <div class="modal-head"><div><small>Quick guide</small><h2>Draw, color, present.</h2></div><button class="icon-btn" data-close-dialog aria-label="Close help">×</button></div>
+    <pre><code>flowchart LR
+  A[Web]:::ui --> B[API]:::api
+  B --> C[(Database)]:::data</code></pre>
+    <h3>Architecture colors</h3><div id="help-colors" class="help-colors"></div>
+    <h3>Shortcuts</h3><div class="shortcut-grid"><span><kbd>Ctrl</kbd> + <kbd>B</kbd> Editor</span><span><kbd>0</kbd> Fit</span><span><kbd>+</kbd> / <kbd>−</kbd> Zoom</span><span><kbd>P</kbd> Present</span><span><kbd>Esc</kbd> Exit</span></div>
+  </dialog>`
+
+function element<T extends HTMLElement>(selector: string): T {
+  const found = document.querySelector<T>(selector)
+  if (!found) throw new Error(`Missing element: ${selector}`)
+  return found
+}
+
+const editor = element<HTMLTextAreaElement>('#editor')
+const canvas = element<HTMLElement>('#diagram-canvas')
+const transformLayer = element<HTMLElement>('#diagram-transform')
+const output = element<HTMLElement>('#diagram-output')
+const status = element<HTMLElement>('#render-status')
+const editorPanel = element<HTMLElement>('#editor-panel')
+const resizer = element<HTMLElement>('#editor-resizer')
+const reopenEditor = element<HTMLButtonElement>('#reopen-editor-btn')
+const colorsPopover = element<HTMLElement>('#colors-popover')
+const exportPopover = element<HTMLElement>('#export-popover')
+const helpDialog = element<HTMLDialogElement>('#help-dialog')
+
+let theme: Theme = (storage.get('mermaid-wall-theme') as Theme | null) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+let scale = 1
+let translateX = 0
+let translateY = 0
+let manualTransform = false
+let renderTimer = 0
+let renderSequence = 0
+let lastGoodSvg = ''
+let lastRenderAnalyticsAt = 0
+let dragging = false
+let dragStart = { x: 0, y: 0, tx: 0, ty: 0 }
+
+const selectedExample = new URLSearchParams(location.search).get('example')
+editor.value = (selectedExample && EXAMPLE_CODES[selectedExample]) || storage.get('mermaid-wall-code') || DEFAULT_DIAGRAM
+const storedWidth = Number(storage.get('mermaid-wall-editor-width'))
+if (storedWidth >= 280) document.documentElement.style.setProperty('--editor-width', `${storedWidth}px`)
+
+function setTheme(next: Theme, report = false): void {
+  theme = next
+  document.documentElement.dataset.theme = theme
+  document.documentElement.style.colorScheme = theme
+  storage.set('mermaid-wall-theme', theme)
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: theme === 'dark' ? 'dark' : 'default', fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif', flowchart: { htmlLabels: false, curve: 'basis' } })
+  if (report) track('theme_changed', { theme })
+}
+
+setTheme(theme)
+
+function setStatus(message: string, error = false): void {
+  status.textContent = message
+  status.classList.toggle('error', error)
+  editorPanel.classList.toggle('has-error', error)
+}
+
+function applyTransform(): void {
+  transformLayer.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`
+}
+
+function fitDiagram(): void {
+  const svg = output.querySelector<SVGSVGElement>('svg')
+  if (!svg) return
+  const viewBox = svg.viewBox.baseVal
+  const width = viewBox.width || svg.getBoundingClientRect().width || 800
+  const height = viewBox.height || svg.getBoundingClientRect().height || 600
+  const availableWidth = Math.max(100, canvas.clientWidth - 80)
+  const availableHeight = Math.max(100, canvas.clientHeight - 80)
+  scale = Math.min(2, availableWidth / width, availableHeight / height)
+  translateX = (canvas.clientWidth - width * scale) / 2
+  translateY = (canvas.clientHeight - height * scale) / 2
+  manualTransform = false
+  applyTransform()
+}
+
+function zoom(factor: number, centerX = canvas.clientWidth / 2, centerY = canvas.clientHeight / 2): void {
+  const nextScale = Math.min(6, Math.max(0.12, scale * factor))
+  const diagramX = (centerX - translateX) / scale
+  const diagramY = (centerY - translateY) / scale
+  translateX = centerX - diagramX * nextScale
+  translateY = centerY - diagramY * nextScale
+  scale = nextScale
+  manualTransform = true
+  applyTransform()
+}
+
+async function renderDiagram(): Promise<void> {
+  const source = editor.value
+  const currentSequence = ++renderSequence
+  const prepared = prepareDiagram(source)
+  try {
+    const { svg } = await mermaid.render(`mermaid-wall-${currentSequence}`, prepared.code)
+    if (currentSequence !== renderSequence) return
+    lastGoodSvg = svg
+    output.innerHTML = svg
+    const svgElement = output.querySelector('svg')
+    svgElement?.setAttribute('role', 'img')
+    svgElement?.setAttribute('aria-label', `${prepared.diagramType} diagram rendered from the editor`)
+    setStatus('Rendered')
+    if (!manualTransform) requestAnimationFrame(fitDiagram)
+    const now = Date.now()
+    if (now - lastRenderAnalyticsAt > 4_000) {
+      lastRenderAnalyticsAt = now
+      track('diagram_rendered', { diagram_type: prepared.diagramType })
+      prepared.usedClasses.forEach((color_class) => track('color_class_used', { color_class }))
+    }
+  } catch (error) {
+    if (currentSequence !== renderSequence) return
+    setStatus(friendlyRenderError(error, prepared.injectedLineCount), true)
+    if (lastGoodSvg && !output.querySelector('svg')) output.innerHTML = lastGoodSvg
+    track('render_error', { diagram_type: prepared.diagramType })
+    document.querySelectorAll('[id^="dmermaid-"]').forEach((node) => node.remove())
+  }
+}
+
+function queueRender(): void {
+  window.clearTimeout(renderTimer)
+  renderTimer = window.setTimeout(renderDiagram, 300)
+}
+
+editor.addEventListener('input', () => { storage.set('mermaid-wall-code', editor.value); queueRender() })
+element<HTMLButtonElement>('#fit-btn').addEventListener('click', fitDiagram)
+element<HTMLButtonElement>('#zoom-in-btn').addEventListener('click', () => zoom(1.2))
+element<HTMLButtonElement>('#zoom-out-btn').addEventListener('click', () => zoom(1 / 1.2))
+element<HTMLButtonElement>('#theme-btn').addEventListener('click', () => { setTheme(theme === 'dark' ? 'light' : 'dark', true); manualTransform = false; void renderDiagram() })
+
+function toggleEditor(force?: boolean): void {
+  const shouldCollapse = force ?? !document.body.classList.contains('editor-collapsed')
+  document.body.classList.toggle('editor-collapsed', shouldCollapse)
+  reopenEditor.hidden = !shouldCollapse
+  element<HTMLButtonElement>('#collapse-editor-btn').setAttribute('aria-expanded', String(!shouldCollapse))
+  if (shouldCollapse) track('editor_collapsed')
+  requestAnimationFrame(fitDiagram)
+}
+
+element<HTMLButtonElement>('#collapse-editor-btn').addEventListener('click', () => toggleEditor(true))
+reopenEditor.addEventListener('click', () => toggleEditor(false))
+
+function setPresenter(enabled: boolean): void {
+  document.body.classList.toggle('presenter-mode', enabled)
+  if (enabled) track('presenter_opened')
+  requestAnimationFrame(fitDiagram)
+}
+
+element<HTMLButtonElement>('#presenter-btn').addEventListener('click', () => setPresenter(true))
+
+function togglePopover(target: HTMLElement): void {
+  const show = target.hidden
+  colorsPopover.hidden = true
+  exportPopover.hidden = true
+  target.hidden = !show
+}
+
+colorsPopover.innerHTML = ARCHITECTURE_PALETTE.map((item) => `<button class="color-row" data-snippet="${item.example.replaceAll('"', '&quot;')}"><i style="--swatch:${item.swatch}"></i><span><strong>${item.name}</strong><small>${item.label}</small></span><code>${item.example}</code></button>`).join('')
+element<HTMLElement>('#help-colors').innerHTML = ARCHITECTURE_PALETTE.map((item) => `<span><i style="--swatch:${item.swatch}"></i><code>${item.name}</code></span>`).join('')
+element<HTMLButtonElement>('#colors-btn').addEventListener('click', () => togglePopover(colorsPopover))
+element<HTMLButtonElement>('#export-btn').addEventListener('click', () => togglePopover(exportPopover))
+
+colorsPopover.addEventListener('click', async (event) => {
+  const row = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-snippet]')
+  if (!row) return
+  try { await navigator.clipboard.writeText(row.dataset.snippet ?? ''); setStatus('Color snippet copied') } catch { setStatus('Could not copy snippet', true) }
+  colorsPopover.hidden = true
+})
+
+function currentSvgMarkup(): string {
+  const svg = output.querySelector<SVGSVGElement>('svg')
+  if (!svg) throw new Error('Render a diagram before exporting.')
+  const clone = svg.cloneNode(true) as SVGSVGElement
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+  return new XMLSerializer().serializeToString(clone)
+}
+
+function currentSvgBlob(): Blob {
+  return new Blob([currentSvgMarkup()], { type: 'image/svg+xml;charset=utf-8' })
+}
+
+function download(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url; link.download = filename; link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
+}
+
+async function pngBlob(): Promise<Blob> {
+  const svg = output.querySelector<SVGSVGElement>('svg')
+  if (!svg) throw new Error('Render a diagram before exporting.')
+  const viewBox = svg.viewBox.baseVal
+  const width = Math.max(1, Math.ceil(viewBox.width || 1200))
+  const height = Math.max(1, Math.ceil(viewBox.height || 800))
+  const target = document.createElement('canvas')
+  target.width = width * 2; target.height = height * 2
+  const context = target.getContext('2d')!
+  context.fillStyle = theme === 'dark' ? '#111827' : '#ffffff'
+  context.fillRect(0, 0, target.width, target.height)
+  const { Canvg } = await import('canvg')
+  const renderer = Canvg.fromString(context, currentSvgMarkup())
+  await renderer.render({ ignoreAnimation: true, ignoreMouse: true, ignoreClear: true, scaleWidth: target.width, scaleHeight: target.height })
+  return await new Promise<Blob>((resolve, reject) => target.toBlob((blob) => blob ? resolve(blob) : reject(new Error('PNG export failed.')), 'image/png'))
+}
+
+exportPopover.addEventListener('click', async (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-export]')
+  if (!button) return
+  const format = button.dataset.export!; exportPopover.hidden = true
+  try {
+    if (format === 'svg') download(currentSvgBlob(), 'mermaid-wall-diagram.svg')
+    if (format === 'png') download(await pngBlob(), 'mermaid-wall-diagram.png')
+    if (format === 'clipboard') {
+      if (!('ClipboardItem' in window)) throw new Error('PNG clipboard is not supported in this browser.')
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': await pngBlob() })]); setStatus('PNG copied to clipboard')
+    }
+    track('diagram_exported', { format })
+  } catch (error) { setStatus(error instanceof Error ? error.message : 'Export failed.', true) }
+})
+
+element<HTMLButtonElement>('#help-btn').addEventListener('click', () => helpDialog.showModal())
+element<HTMLButtonElement>('[data-close-dialog]').addEventListener('click', () => helpDialog.close())
+helpDialog.addEventListener('click', (event) => { if (event.target === helpDialog) helpDialog.close() })
+
+document.addEventListener('click', (event) => {
+  const target = event.target as Node
+  if (!colorsPopover.contains(target) && !element('#colors-btn').contains(target)) colorsPopover.hidden = true
+  if (!exportPopover.contains(target) && !element('#export-btn').contains(target)) exportPopover.hidden = true
+})
+
+canvas.addEventListener('wheel', (event) => {
+  event.preventDefault()
+  const rect = canvas.getBoundingClientRect()
+  zoom(event.deltaY < 0 ? 1.1 : 1 / 1.1, event.clientX - rect.left, event.clientY - rect.top)
+}, { passive: false })
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return
+  dragging = true; canvas.setPointerCapture(event.pointerId); dragStart = { x: event.clientX, y: event.clientY, tx: translateX, ty: translateY }; canvas.classList.add('dragging')
+})
+canvas.addEventListener('pointermove', (event) => {
+  if (!dragging) return
+  translateX = dragStart.tx + event.clientX - dragStart.x; translateY = dragStart.ty + event.clientY - dragStart.y; manualTransform = true; applyTransform()
+})
+canvas.addEventListener('pointerup', () => { dragging = false; canvas.classList.remove('dragging') })
+canvas.addEventListener('dblclick', fitDiagram)
+
+resizer.addEventListener('pointerdown', (event) => {
+  resizer.setPointerCapture(event.pointerId)
+  const startX = event.clientX; const startWidth = editorPanel.getBoundingClientRect().width
+  const move = (moveEvent: PointerEvent) => {
+    const next = Math.min(window.innerWidth * 0.58, Math.max(280, startWidth + moveEvent.clientX - startX))
+    document.documentElement.style.setProperty('--editor-width', `${next}px`); storage.set('mermaid-wall-editor-width', String(Math.round(next))); requestAnimationFrame(fitDiagram)
+  }
+  const stop = () => { resizer.removeEventListener('pointermove', move); resizer.removeEventListener('pointerup', stop) }
+  resizer.addEventListener('pointermove', move); resizer.addEventListener('pointerup', stop)
+})
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && document.body.classList.contains('presenter-mode')) { setPresenter(false); return }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') { event.preventDefault(); toggleEditor() }
+  if (event.target === editor) return
+  if (event.key === '0') fitDiagram()
+  if (event.key === '+' || event.key === '=') zoom(1.2)
+  if (event.key === '-') zoom(1 / 1.2)
+  if (event.key.toLowerCase() === 'p') setPresenter(true)
+  if (event.key === '?') helpDialog.showModal()
+})
+
+window.addEventListener('resize', () => requestAnimationFrame(fitDiagram))
+void initializeAnalytics()
+void renderDiagram()
+}
