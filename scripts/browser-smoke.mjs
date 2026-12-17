@@ -63,6 +63,30 @@ try {
   await page.waitForFunction(() => document.querySelector('#render-status')?.textContent === 'Rendered')
   assert.ok((await page.$eval('#diagram-output', (element) => element.textContent)).includes('Browser test'))
 
+  const widthBeforeZoom = await page.$eval('#diagram-output svg', (svg) => svg.getBoundingClientRect().width)
+  await page.click('#zoom-in-btn')
+  await page.click('#zoom-in-btn')
+  const zoomState = await page.evaluate(() => {
+    const layer = document.querySelector('#diagram-transform')
+    const svg = document.querySelector('#diagram-output svg')
+    const rect = svg.getBoundingClientRect()
+    return {
+      layerTransform: getComputedStyle(layer).transform,
+      layerWillChange: getComputedStyle(layer).willChange,
+      svgWidth: rect.width,
+      svgHeight: rect.height,
+      styledWidth: svg.style.width,
+      styledHeight: svg.style.height,
+    }
+  })
+  assert.equal(zoomState.layerTransform, 'none')
+  assert.equal(zoomState.layerWillChange, 'auto')
+  assert.ok(zoomState.svgWidth > widthBeforeZoom * 1.4)
+  assert.ok(zoomState.svgHeight > 0)
+  assert.match(zoomState.styledWidth, /px$/)
+  assert.match(zoomState.styledHeight, /px$/)
+  await page.click('#fit-btn')
+
   await page.click('#colors-btn')
   assert.ok(await page.$eval('#colors-popover', (element) => !element.hidden))
   await page.click('#collapse-editor-btn')
@@ -126,15 +150,19 @@ try {
   await staticPage.setJavaScriptEnabled(false)
   await staticPage.goto(`${baseUrl}/examples/sequence-diagram/`, { waitUntil: 'domcontentloaded' })
   assert.ok((await staticPage.$eval('h1', (element) => element.textContent)).includes('Sequence Diagram'))
+  assert.ok(await staticPage.$('.product-header .brand .brand-mark svg'))
+  assert.equal(await staticPage.$eval('.product-header .brand strong', (element) => element.textContent), 'Mermaid Wall')
   assert.ok(await staticPage.$('.diagram svg'))
   assert.ok((await staticPage.$eval('pre', (element) => element.textContent)).includes('sequenceDiagram'))
+  assert.equal((await staticPage.$$('#footer .footer-examples a')).length, 8)
+  assert.equal(await staticPage.$eval('#footer .footer-meta span:first-child', (element) => element.textContent?.trim()), 'Built by Naveen Alavilli · @naveenalavilli on GitHub')
 
   const missingPage = await browser.newPage()
   await missingPage.goto(`${baseUrl}/not-a-real-page`, { waitUntil: 'domcontentloaded' })
   assert.ok((await missingPage.$eval('h1', (element) => element.textContent)).includes('not here'))
 
   await page.screenshot({ path: join(downloads, 'mermaid-wall.png'), fullPage: true })
-  console.log(JSON.stringify({ tests: 22, downloaded: readdirSync(downloads).filter((name) => !name.startsWith('.')), screenshot: join(downloads, 'mermaid-wall.png') }))
+  console.log(JSON.stringify({ tests: 34, downloaded: readdirSync(downloads).filter((name) => !name.startsWith('.')), screenshot: join(downloads, 'mermaid-wall.png') }))
 } finally {
   await browser.close()
   if (process.env.KEEP_SMOKE_OUTPUT !== 'true') rmSync(downloads, { recursive: true, force: true })

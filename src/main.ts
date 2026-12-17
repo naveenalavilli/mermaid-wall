@@ -128,7 +128,18 @@ function setStatus(message: string, error = false): void {
 }
 
 function applyTransform(): void {
-  transformLayer.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`
+  const svg = output.querySelector<SVGSVGElement>('svg')
+  transformLayer.style.left = `${translateX}px`
+  transformLayer.style.top = `${translateY}px`
+  if (!svg) return
+  const viewBox = svg.viewBox.baseVal
+  const width = viewBox.width || 800
+  const height = viewBox.height || 600
+  // Resize the SVG viewport itself instead of scaling a composited HTML layer.
+  // Browsers can cache a transformed layer as a bitmap, which makes Mermaid
+  // text and shapes visibly soft when users zoom in during a presentation.
+  svg.style.width = `${width * scale}px`
+  svg.style.height = `${height * scale}px`
 }
 
 function fitDiagram(): void {
@@ -170,7 +181,7 @@ async function renderDiagram(): Promise<void> {
     svgElement?.setAttribute('role', 'img')
     svgElement?.setAttribute('aria-label', `${prepared.diagramType} diagram rendered from the editor`)
     setStatus('Rendered')
-    if (!manualTransform) requestAnimationFrame(fitDiagram)
+    requestAnimationFrame(manualTransform ? applyTransform : fitDiagram)
     const now = Date.now()
     if (now - lastRenderAnalyticsAt > 4_000) {
       lastRenderAnalyticsAt = now
@@ -241,6 +252,11 @@ function currentSvgMarkup(rasterSafe = false): string {
   if (!svg) throw new Error('Render a diagram before exporting.')
   const clone = svg.cloneNode(true) as SVGSVGElement
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+  const viewBox = svg.viewBox.baseVal
+  clone.setAttribute('width', String(viewBox.width || 800))
+  clone.setAttribute('height', String(viewBox.height || 600))
+  clone.style.removeProperty('width')
+  clone.style.removeProperty('height')
   if (rasterSafe) {
     const sourceLabels = [...svg.querySelectorAll<SVGForeignObjectElement>('foreignObject')]
     const clonedLabels = [...clone.querySelectorAll<SVGForeignObjectElement>('foreignObject')]

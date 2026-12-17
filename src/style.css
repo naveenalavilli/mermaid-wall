@@ -175,8 +175,8 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, [tabindex]:focus-
   background-size: 20px 20px;
 }
 .diagram-canvas.dragging { cursor: grabbing; }
-.diagram-transform { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
-#diagram-output svg { display: block; max-width: none !important; height: auto; overflow: visible; }
+.diagram-transform { position: absolute; left: 0; top: 0; }
+#diagram-output svg { display: block; max-width: none !important; overflow: visible; }
 .canvas-hint {
   position: absolute;
   right: 12px;
