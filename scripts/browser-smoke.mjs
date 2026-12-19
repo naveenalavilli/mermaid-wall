@@ -63,6 +63,25 @@ try {
   await page.waitForFunction(() => document.querySelector('#render-status')?.textContent === 'Rendered')
   assert.ok((await page.$eval('#diagram-output', (element) => element.textContent)).includes('Browser test'))
 
+  await page.click('#save-btn')
+  assert.ok(await page.$eval('#save-popover', (element) => !element.hidden))
+  await page.type('#diagram-name', 'Browser test diagram')
+  await page.click('#save-local-btn')
+  assert.equal(await page.$eval('#render-status', (element) => element.textContent), 'Saved “Browser test diagram” in this browser')
+  const locallySaved = await page.evaluate(() => JSON.parse(localStorage.getItem('mermaid-wall-saved-diagrams-v1') || '[]'))
+  assert.equal(locallySaved.length, 1)
+  assert.equal(locallySaved[0].name, 'Browser test diagram')
+  assert.equal(locallySaved[0].code, savedCode)
+
+  await page.$eval('#editor', (editor) => {
+    editor.value = 'flowchart LR\n  Scratch[Unsaved scratch]'
+    editor.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await page.waitForFunction(() => document.querySelector('#render-status')?.textContent === 'Rendered')
+  await page.click('#save-btn')
+  await page.click('[data-open-diagram]')
+  await page.waitForFunction((value) => document.querySelector('#editor')?.value === value, {}, savedCode)
+
   const widthBeforeZoom = await page.$eval('#diagram-output svg', (svg) => svg.getBoundingClientRect().width)
   await page.click('#zoom-in-btn')
   await page.click('#zoom-in-btn')
@@ -141,10 +160,17 @@ try {
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#diagram-output svg')
   assert.equal(await page.$eval('#editor', (editor) => editor.value), savedCode)
+  await page.click('#save-btn')
+  assert.equal(await page.$eval('#saved-count', (element) => element.textContent), '1')
+  assert.equal(await page.$eval('.saved-diagram-open strong', (element) => element.textContent), 'Browser test diagram')
+  page.once('dialog', (dialog) => void dialog.accept())
+  await page.click('[data-delete-diagram]')
+  await page.waitForFunction(() => document.querySelector('#saved-count')?.textContent === '0')
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('mermaid-wall-saved-diagrams-v1') || '[]')), [])
 
   const forbidden = requests.filter(({ url }) => !url.startsWith(baseUrl) && !url.startsWith('blob:') && !/^https:\/\/(www\.googletagmanager\.com|www\.google-analytics\.com|region1\.google-analytics\.com|analytics\.google\.com|firebase\.googleapis\.com|firebaseinstallations\.googleapis\.com)/.test(url))
   assert.deepEqual(forbidden, [])
-  assert.ok(requests.every(({ body }) => !body.includes('TestMarker') && !body.includes('Browser test')))
+  assert.ok(requests.every(({ body }) => !body.includes('TestMarker') && !body.includes('Browser test') && !body.includes('Browser test diagram')))
 
   const staticPage = await browser.newPage()
   await staticPage.setJavaScriptEnabled(false)
@@ -162,7 +188,7 @@ try {
   assert.ok((await missingPage.$eval('h1', (element) => element.textContent)).includes('not here'))
 
   await page.screenshot({ path: join(downloads, 'mermaid-wall.png'), fullPage: true })
-  console.log(JSON.stringify({ tests: 34, downloaded: readdirSync(downloads).filter((name) => !name.startsWith('.')), screenshot: join(downloads, 'mermaid-wall.png') }))
+  console.log(JSON.stringify({ tests: 44, downloaded: readdirSync(downloads).filter((name) => !name.startsWith('.')), screenshot: join(downloads, 'mermaid-wall.png') }))
 } finally {
   await browser.close()
   if (process.env.KEEP_SMOKE_OUTPUT !== 'true') rmSync(downloads, { recursive: true, force: true })

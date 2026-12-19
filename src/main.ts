@@ -2,6 +2,7 @@ import './style.css'
 import mermaid from 'mermaid'
 import { initializeAnalytics, track } from './analytics'
 import { DEFAULT_DIAGRAM, EXAMPLE_CODES } from './examples'
+import { deleteSavedDiagram, normalizeDiagramName, readSavedDiagrams, saveNamedDiagram, type BrowserStorage, type SavedDiagram } from './localDiagrams'
 import { ARCHITECTURE_PALETTE, friendlyRenderError, prepareDiagram } from './palette'
 
 type Theme = 'light' | 'dark'
@@ -24,10 +25,12 @@ const icons = {
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   palette: icon('<circle cx="12" cy="12" r="9"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="9" r="1"/><circle cx="8" cy="14" r="1"/><path d="M15 15h.01"/>'),
   present: icon('<path d="M4 5h16v11H4zM9 20l3-4 3 4"/>'),
+  save: icon('<path d="M5 4h12l2 2v14H5zM8 4v6h8V4M8 20v-6h8v6"/>'),
   export: icon('<path d="M12 3v12M7 8l5-5 5 5M5 15v5h14v-5"/>'),
   theme: icon('<path d="M20 15.5A8 8 0 0 1 8.5 4 8 8 0 1 0 20 15.5z"/>'),
   help: icon('<circle cx="12" cy="12" r="9"/><path d="M9.7 9a2.4 2.4 0 1 1 3.5 2.1c-.8.5-1.2.9-1.2 1.9M12 17h.01"/>'),
   collapse: icon('<path d="M15 5l-7 7 7 7"/>'),
+  trash: icon('<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/>'),
 }
 
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
@@ -41,11 +44,24 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         <span class="toolbar-divider"></span>
         <button id="colors-btn" class="icon-btn labeled" aria-label="Show architecture colors" title="Architecture colors">${icons.palette}<span>Colors</span></button>
         <button id="presenter-btn" class="icon-btn labeled" aria-label="Open presenter mode" title="Presenter mode (P)">${icons.present}<span>Present</span></button>
+        <button id="save-btn" class="icon-btn labeled" aria-label="Save diagram in this browser" title="Save locally (Ctrl+S)">${icons.save}<span>Save</span></button>
         <button id="export-btn" class="icon-btn labeled" aria-label="Export diagram" title="Export diagram">${icons.export}<span>Export</span></button>
         <button id="theme-btn" class="icon-btn" aria-label="Toggle light or dark theme" title="Toggle theme">${icons.theme}</button>
         <button id="help-btn" class="icon-btn" aria-label="Open help" title="Help (?)">${icons.help}</button>
       </div>
       <div id="colors-popover" class="popover colors-popover" hidden></div>
+      <div id="save-popover" class="popover save-popover" hidden>
+        <div class="save-form">
+          <label for="diagram-name">Diagram name</label>
+          <div class="save-row">
+            <input id="diagram-name" maxlength="80" placeholder="System architecture" autocomplete="off">
+            <button id="save-local-btn" class="primary-btn" type="button">Save locally</button>
+          </div>
+          <small>Saved only in this browser. Clearing browser data removes saved diagrams.</small>
+        </div>
+        <div class="saved-heading"><strong>Saved diagrams</strong><span id="saved-count"></span></div>
+        <div id="saved-diagrams-list" class="saved-diagrams-list"></div>
+      </div>
       <div id="export-popover" class="popover export-popover" hidden>
         <button data-export="png">Download PNG <small>2×</small></button>
         <button data-export="svg">Download SVG</button>
@@ -72,7 +88,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   A[Web]:::ui --> B[API]:::api
   B --> C[(Database)]:::data</code></pre>
     <h3>Architecture colors</h3><div id="help-colors" class="help-colors"></div>
-    <h3>Shortcuts</h3><div class="shortcut-grid"><span><kbd>Ctrl</kbd> + <kbd>B</kbd> Editor</span><span><kbd>0</kbd> Fit</span><span><kbd>+</kbd> / <kbd>−</kbd> Zoom</span><span><kbd>P</kbd> Present</span><span><kbd>Esc</kbd> Exit</span></div>
+    <h3>Shortcuts</h3><div class="shortcut-grid"><span><kbd>Ctrl</kbd> + <kbd>S</kbd> Save</span><span><kbd>Ctrl</kbd> + <kbd>B</kbd> Editor</span><span><kbd>0</kbd> Fit</span><span><kbd>+</kbd> / <kbd>−</kbd> Zoom</span><span><kbd>P</kbd> Present</span><span><kbd>Esc</kbd> Exit</span></div>
   </dialog>`
 
 function element<T extends HTMLElement>(selector: string): T {
@@ -90,8 +106,17 @@ const editorPanel = element<HTMLElement>('#editor-panel')
 const resizer = element<HTMLElement>('#editor-resizer')
 const reopenEditor = element<HTMLButtonElement>('#reopen-editor-btn')
 const colorsPopover = element<HTMLElement>('#colors-popover')
+const savePopover = element<HTMLElement>('#save-popover')
 const exportPopover = element<HTMLElement>('#export-popover')
+const diagramName = element<HTMLInputElement>('#diagram-name')
+const savedList = element<HTMLElement>('#saved-diagrams-list')
+const savedCount = element<HTMLElement>('#saved-count')
 const helpDialog = element<HTMLDialogElement>('#help-dialog')
+
+const browserStorage: BrowserStorage = {
+  getItem(key: string): string | null { return localStorage.getItem(key) },
+  setItem(key: string, value: string): void { localStorage.setItem(key, value) },
+}
 
 let theme: Theme = (storage.get('mermaid-wall-theme') as Theme | null) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
 let scale = 1
@@ -104,9 +129,17 @@ let lastGoodSvg = ''
 let lastRenderAnalyticsAt = 0
 let dragging = false
 let dragStart = { x: 0, y: 0, tx: 0, ty: 0 }
+let savedDiagrams: SavedDiagram[] = readSavedDiagrams(browserStorage)
+let activeDiagramId = storage.get('mermaid-wall-active-diagram')
 
 const selectedExample = new URLSearchParams(location.search).get('example')
 editor.value = (selectedExample && EXAMPLE_CODES[selectedExample]) || storage.get('mermaid-wall-code') || DEFAULT_DIAGRAM
+if (selectedExample) {
+  activeDiagramId = null
+  storage.set('mermaid-wall-active-diagram', '')
+} else {
+  diagramName.value = savedDiagrams.find((diagram) => diagram.id === activeDiagramId)?.name ?? ''
+}
 const storedWidth = Number(storage.get('mermaid-wall-editor-width'))
 if (storedWidth >= 280) document.documentElement.style.setProperty('--editor-width', `${storedWidth}px`)
 
@@ -231,14 +264,133 @@ element<HTMLButtonElement>('#presenter-btn').addEventListener('click', () => set
 function togglePopover(target: HTMLElement): void {
   const show = target.hidden
   colorsPopover.hidden = true
+  savePopover.hidden = true
   exportPopover.hidden = true
   target.hidden = !show
+}
+
+function formatSavedDate(timestamp: number): string {
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(timestamp)
+}
+
+function renderSavedDiagrams(): void {
+  savedDiagrams = readSavedDiagrams(browserStorage)
+  savedCount.textContent = String(savedDiagrams.length)
+  savedList.replaceChildren()
+
+  if (savedDiagrams.length === 0) {
+    const empty = document.createElement('p')
+    empty.className = 'empty-saved'
+    empty.textContent = 'No saved diagrams yet.'
+    savedList.append(empty)
+    return
+  }
+
+  savedDiagrams.forEach((diagram) => {
+    const row = document.createElement('div')
+    row.className = 'saved-diagram-row'
+    if (diagram.id === activeDiagramId) row.classList.add('active')
+
+    const open = document.createElement('button')
+    open.type = 'button'
+    open.className = 'saved-diagram-open'
+    open.dataset.openDiagram = diagram.id
+    open.title = `Open ${diagram.name}`
+    const name = document.createElement('strong')
+    name.textContent = diagram.name
+    const date = document.createElement('small')
+    date.textContent = `Updated ${formatSavedDate(diagram.updatedAt)}`
+    open.append(name, date)
+
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'saved-diagram-delete icon-btn small'
+    remove.dataset.deleteDiagram = diagram.id
+    remove.title = `Delete ${diagram.name}`
+    remove.setAttribute('aria-label', `Delete ${diagram.name}`)
+    remove.innerHTML = icons.trash
+    row.append(open, remove)
+    savedList.append(row)
+  })
+}
+
+function openSavePopover(): void {
+  togglePopover(savePopover)
+  if (!savePopover.hidden) {
+    renderSavedDiagrams()
+    requestAnimationFrame(() => diagramName.focus())
+  }
+}
+
+function saveCurrentDiagram(): void {
+  const name = normalizeDiagramName(diagramName.value)
+  if (!name) {
+    setStatus('Name your diagram before saving.', true)
+    if (savePopover.hidden) openSavePopover()
+    diagramName.focus()
+    return
+  }
+
+  const saved = saveNamedDiagram(browserStorage, name, editor.value)
+  if (!saved) {
+    setStatus('Browser storage is unavailable or full.', true)
+    return
+  }
+
+  activeDiagramId = saved.id
+  storage.set('mermaid-wall-active-diagram', saved.id)
+  diagramName.value = saved.name
+  renderSavedDiagrams()
+  savePopover.hidden = true
+  setStatus(`Saved “${saved.name}” in this browser`)
 }
 
 colorsPopover.innerHTML = ARCHITECTURE_PALETTE.map((item) => `<button class="color-row" data-snippet="${item.example.replaceAll('"', '&quot;')}"><i style="--swatch:${item.swatch}"></i><span><strong>${item.name}</strong><small>${item.label}</small></span><code>${item.example}</code></button>`).join('')
 element<HTMLElement>('#help-colors').innerHTML = ARCHITECTURE_PALETTE.map((item) => `<span><i style="--swatch:${item.swatch}"></i><code>${item.name}</code></span>`).join('')
 element<HTMLButtonElement>('#colors-btn').addEventListener('click', () => togglePopover(colorsPopover))
+element<HTMLButtonElement>('#save-btn').addEventListener('click', openSavePopover)
+element<HTMLButtonElement>('#save-local-btn').addEventListener('click', saveCurrentDiagram)
 element<HTMLButtonElement>('#export-btn').addEventListener('click', () => togglePopover(exportPopover))
+
+diagramName.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') { event.preventDefault(); saveCurrentDiagram() }
+})
+
+savedList.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement
+  const openButton = target.closest<HTMLButtonElement>('[data-open-diagram]')
+  if (openButton) {
+    const diagram = savedDiagrams.find((item) => item.id === openButton.dataset.openDiagram)
+    if (!diagram) return
+    activeDiagramId = diagram.id
+    storage.set('mermaid-wall-active-diagram', diagram.id)
+    diagramName.value = diagram.name
+    editor.value = diagram.code
+    storage.set('mermaid-wall-code', diagram.code)
+    manualTransform = false
+    savePopover.hidden = true
+    setStatus(`Opened “${diagram.name}”`)
+    queueRender()
+    editor.focus()
+    return
+  }
+
+  const deleteButton = target.closest<HTMLButtonElement>('[data-delete-diagram]')
+  if (!deleteButton) return
+  const diagram = savedDiagrams.find((item) => item.id === deleteButton.dataset.deleteDiagram)
+  if (!diagram || !window.confirm(`Delete “${diagram.name}” from this browser?`)) return
+  if (!deleteSavedDiagram(browserStorage, diagram.id)) {
+    setStatus('Could not delete the saved diagram.', true)
+    return
+  }
+  if (activeDiagramId === diagram.id) {
+    activeDiagramId = null
+    diagramName.value = ''
+    storage.set('mermaid-wall-active-diagram', '')
+  }
+  renderSavedDiagrams()
+  setStatus(`Deleted “${diagram.name}”`)
+})
 
 colorsPopover.addEventListener('click', async (event) => {
   const row = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-snippet]')
@@ -352,6 +504,7 @@ helpDialog.addEventListener('click', (event) => { if (event.target === helpDialo
 document.addEventListener('click', (event) => {
   const target = event.target as Node
   if (!colorsPopover.contains(target) && !element('#colors-btn').contains(target)) colorsPopover.hidden = true
+  if (!savePopover.contains(target) && !element('#save-btn').contains(target)) savePopover.hidden = true
   if (!exportPopover.contains(target) && !element('#export-btn').contains(target)) exportPopover.hidden = true
 })
 
@@ -385,6 +538,7 @@ resizer.addEventListener('pointerdown', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && document.body.classList.contains('presenter-mode')) { setPresenter(false); return }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); diagramName.value ? saveCurrentDiagram() : openSavePopover(); return }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') { event.preventDefault(); toggleEditor() }
   if (event.target === editor) return
   if (event.key === '0') fitDiagram()

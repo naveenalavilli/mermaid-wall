@@ -40,12 +40,12 @@
 html, body { width: 100%; height: 100%; margin: 0; }
 body { display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; background: var(--bg); }
 #app { min-width: 0; min-height: 0; }
-button, textarea { font: inherit; }
+button, input, textarea { font: inherit; }
 button { color: inherit; }
 a { color: inherit; }
 [hidden] { display: none !important; }
 
-button:focus-visible, a:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent) 62%, transparent);
   outline-offset: 2px;
 }
@@ -243,6 +243,43 @@ footer a:hover { text-decoration: underline; }
 .color-row strong { font-size: 12px; }
 .color-row small { color: var(--muted); font-size: 10px; }
 .color-row code { color: var(--muted); font: 10px/1.3 monospace; }
+.save-popover { width: min(430px, calc(100vw - 24px)); }
+.save-form { display: grid; gap: 8px; padding: 14px; border-bottom: 1px solid var(--line); }
+.save-form label { font-size: 12px; font-weight: 700; }
+.save-form > small { color: var(--muted); font-size: 11px; }
+.save-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.save-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  color: var(--text);
+  background: var(--panel);
+}
+.primary-btn {
+  padding: 8px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  color: #fff;
+  background: var(--accent);
+  cursor: pointer;
+  font-weight: 700;
+  white-space: nowrap;
+}
+:root[data-theme="dark"] .primary-btn { color: #07131c; }
+.saved-heading { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 7px; font-size: 12px; }
+.saved-heading span { min-width: 22px; padding: 1px 6px; border-radius: 999px; color: var(--muted); background: var(--panel-soft); text-align: center; }
+.saved-diagrams-list { display: grid; gap: 3px; padding: 0 7px 8px; }
+.saved-diagram-row { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; border: 1px solid transparent; border-radius: 8px; }
+.saved-diagram-row:hover { background: var(--panel-soft); }
+.saved-diagram-row.active { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-soft); }
+.saved-diagram-open { display: grid; min-width: 0; gap: 2px; padding: 9px; border: 0; color: var(--text); background: transparent; cursor: pointer; text-align: left; }
+.saved-diagram-open strong, .saved-diagram-open small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-diagram-open small { color: var(--muted); font-size: 10px; }
+.saved-diagram-delete { color: var(--muted); }
+.saved-diagram-delete:hover { color: var(--danger); }
+.empty-saved { margin: 2px 7px 10px; padding: 16px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--muted); text-align: center; font-size: 12px; }
 .export-popover { width: 190px; padding: 6px; }
 .export-popover button { display: flex; width: 100%; justify-content: space-between; padding: 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; text-align: left; }
 .export-popover button:hover { background: var(--panel-soft); }
