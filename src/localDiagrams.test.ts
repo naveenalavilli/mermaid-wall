@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   deleteSavedDiagram,
+  duplicateSavedDiagram,
   normalizeDiagramName,
   readSavedDiagrams,
+  renameSavedDiagram,
   saveNamedDiagram,
   SAVED_DIAGRAMS_KEY,
+  updateSavedDiagram,
   type BrowserStorage,
 } from './localDiagrams'
 
@@ -39,6 +42,29 @@ describe('local diagram storage', () => {
     saveNamedDiagram(storage, 'Delete me', 'graph TD\n A', 10, () => 'delete-me')
     expect(deleteSavedDiagram(storage, 'delete-me')).toBe(true)
     expect(readSavedDiagrams(storage)).toEqual([])
+  })
+
+  it('updates an existing diagram without changing its name or id', () => {
+    const storage = new MemoryStorage()
+    saveNamedDiagram(storage, 'System map', 'graph LR\n A', 10, () => 'system')
+
+    expect(updateSavedDiagram(storage, 'system', 'graph LR\n A-->B', 20)).toEqual({
+      id: 'system', name: 'System map', code: 'graph LR\n A-->B', updatedAt: 20,
+    })
+    expect(updateSavedDiagram(storage, 'missing', 'graph LR', 30)).toBeNull()
+  })
+
+  it('renames and duplicates diagrams while preventing duplicate names', () => {
+    const storage = new MemoryStorage()
+    saveNamedDiagram(storage, 'System map', 'graph LR\n A-->B', 10, () => 'system')
+    saveNamedDiagram(storage, 'Data flow', 'graph LR\n X-->Y', 20, () => 'data')
+
+    expect(renameSavedDiagram(storage, 'system', 'Platform map', 30)?.name).toBe('Platform map')
+    expect(renameSavedDiagram(storage, 'system', 'data FLOW', 40)).toBeNull()
+    expect(duplicateSavedDiagram(storage, 'system', 'Platform map copy', 50, () => 'copy')).toEqual({
+      id: 'copy', name: 'Platform map copy', code: 'graph LR\n A-->B', updatedAt: 50,
+    })
+    expect(duplicateSavedDiagram(storage, 'system', 'Data flow', 60, () => 'unused')).toBeNull()
   })
 
   it('ignores invalid data and reports blocked writes', () => {

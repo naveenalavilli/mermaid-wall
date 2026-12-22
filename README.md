@@ -8,7 +8,7 @@
 - Built-in, projector-safe architecture classes: `ui`, `api`, `service`, `data`, `queue`, `external`, `security`, `legacy`, and `new`
 - Mouse and trackpad pan/zoom, Fit, resizable or collapsible editor, and presenter mode
 - SVG, 2× PNG, and PNG clipboard export
-- Named diagram save/open/delete in local browser storage, plus scratch autosave and a remembered light/dark theme
+- Separate Save and Saved Diagrams controls with local open, rename, duplicate, and delete actions, plus scratch autosave and a remembered light/dark theme
 - Static, pre-rendered example pages, sitemap, metadata, and structured data
 - Anonymous Firebase Analytics events only; diagram code and labels are never sent
 

@@ -71,6 +71,61 @@ export function saveNamedDiagram(
   return writeSavedDiagrams(storage, next) ? saved : null
 }
 
+export function updateSavedDiagram(
+  storage: BrowserStorage,
+  id: string,
+  code: string,
+  now = Date.now(),
+): SavedDiagram | null {
+  const diagrams = readSavedDiagrams(storage)
+  const existing = diagrams.find((diagram) => diagram.id === id)
+  if (!existing) return null
+
+  const saved = { ...existing, code, updatedAt: now }
+  const next = [saved, ...diagrams.filter((diagram) => diagram.id !== id)]
+  return writeSavedDiagrams(storage, next) ? saved : null
+}
+
+export function renameSavedDiagram(
+  storage: BrowserStorage,
+  id: string,
+  nameValue: string,
+  now = Date.now(),
+): SavedDiagram | null {
+  const name = normalizeDiagramName(nameValue)
+  if (!name || name.length > 80) return null
+
+  const diagrams = readSavedDiagrams(storage)
+  const existing = diagrams.find((diagram) => diagram.id === id)
+  if (!existing) return null
+  const duplicateName = diagrams.some((diagram) => diagram.id !== id && diagram.name.toLocaleLowerCase() === name.toLocaleLowerCase())
+  if (duplicateName) return null
+
+  const saved = { ...existing, name, updatedAt: now }
+  const next = [saved, ...diagrams.filter((diagram) => diagram.id !== id)]
+  return writeSavedDiagrams(storage, next) ? saved : null
+}
+
+export function duplicateSavedDiagram(
+  storage: BrowserStorage,
+  id: string,
+  nameValue: string,
+  now = Date.now(),
+  idFactory: () => string = makeId,
+): SavedDiagram | null {
+  const name = normalizeDiagramName(nameValue)
+  if (!name || name.length > 80) return null
+
+  const diagrams = readSavedDiagrams(storage)
+  const existing = diagrams.find((diagram) => diagram.id === id)
+  if (!existing) return null
+  const duplicateName = diagrams.some((diagram) => diagram.name.toLocaleLowerCase() === name.toLocaleLowerCase())
+  if (duplicateName) return null
+
+  const saved: SavedDiagram = { id: idFactory(), name, code: existing.code, updatedAt: now }
+  return writeSavedDiagrams(storage, [saved, ...diagrams]) ? saved : null
+}
+
 export function deleteSavedDiagram(storage: BrowserStorage, id: string): boolean {
   const diagrams = readSavedDiagrams(storage)
   return writeSavedDiagrams(storage, diagrams.filter((diagram) => diagram.id !== id))
